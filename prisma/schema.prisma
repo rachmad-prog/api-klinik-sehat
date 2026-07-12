@@ -1,0 +1,207 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  PATIENT
+}
+
+enum LicenseStatus {
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  PENDING
+}
+
+// Untuk login Admin/Owner
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  password      String
+  role          Role     @default(ADMIN)
+  avatar        String?
+  isActive      Boolean  @default(true)
+  lastLogin     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("users")
+}
+
+// Untuk registrasi Pasien
+model Patient {
+  id              String   @id @default(uuid())
+  name            String
+  email           String   @unique
+  password        String
+  phone           String?
+  dateOfBirth     DateTime?
+  gender          String?
+  address         String?
+  city            String?
+  province        String?
+  zipCode         String?
+  photo           String?
+  photoId         String?
+  isActive        Boolean  @default(true)
+  emailVerified   Boolean  @default(false)
+  lastLogin       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("patients")
+}
+
+// License Key Management (untuk OWNER)
+model License {
+  id          String          @id @default(uuid())
+  licenseKey  String          @unique
+  token       String          @db.Text
+  clientName  String
+  domain      String?
+  status      LicenseStatus   @default(PENDING)
+  expiresAt   DateTime
+  createdBy   String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@map("licenses")
+}
+
+// License Token dengan tracking detail (untuk OWNER)
+model LicenseToken {
+  id              String        @id @default(uuid())
+  licenseId       String
+  token           String        @unique @db.Text
+  tokenCode       String        @unique
+  expiresAt       DateTime
+  issuedAt        DateTime      @default(now())
+  isActive        Boolean       @default(true)
+  ipAddress       String?
+  userAgent       String?
+  activationCount Int           @default(0)
+  lastUsedAt      DateTime?
+  createdBy       String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@map("license_tokens")
+}
+
+model Service {
+  id          String   @id @default(uuid())
+  title       String
+  slug        String   @unique
+  excerpt     String?
+  description String   @db.Text
+  icon        String?
+  thumbnail   String?
+  thumbnailId String?
+  isPublished Boolean  @default(true)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("services")
+}
+
+model Doctor {
+  id           String   @id @default(uuid())
+  name         String
+  slug         String   @unique
+  specialist   String
+  bio          String?  @db.Text
+  photo        String?
+  photoId      String?
+  strNumber    String?
+  schedule     Json?
+  isPublished  Boolean  @default(true)
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("doctors")
+}
+
+model Article {
+  id          String   @id @default(uuid())
+  title       String
+  slug        String   @unique
+  excerpt     String?
+  content     String   @db.Text
+  coverImage  String?
+  coverImageId String?
+  category    String?
+  author      String?
+  isPublished Boolean  @default(true)
+  publishedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("articles")
+}
+
+model Contact {
+  id        String   @id @default(uuid())
+  name      String
+  email     String
+  phone     String?
+  subject   String?
+  message   String   @db.Text
+  status    String   @default("UNREAD")
+  createdAt DateTime @default(now())
+
+  @@map("contacts")
+}
+
+// Konten Halaman Depan — Hero Slider
+model HeroSlide {
+  id          String   @id @default(uuid())
+  eyebrow     String?
+  title       String
+  description String?  @db.Text
+  image       String?
+  imageId     String?
+  order       Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("hero_slides")
+}
+
+// Konten Halaman Depan — Rekanan Asuransi
+model Partner {
+  id        String   @id @default(uuid())
+  name      String
+  logo      String?
+  logoId    String?
+  order     Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("partners")
+}
+
+// Konten Halaman Depan — Galeri Klinik
+model GalleryImage {
+  id        String   @id @default(uuid())
+  url       String
+  publicId  String?
+  caption   String?
+  order     Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("gallery_images")
+}
