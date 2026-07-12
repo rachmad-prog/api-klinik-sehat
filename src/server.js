@@ -11,7 +11,9 @@ async function start() {
     // https://klinik-sehat.vercel.app
     // http://localhost
     app.listen(PORT, () =>
-      console.log(`Server running on https://klinik-sehat.vercel.app:${PORT}`),
+      console.log(
+        `Server running on https://klinik-sehat-puce.vercel.app:${PORT}`,
+      ),
     );
   } catch (err) {
     console.error("Failed to start server:", err);
