@@ -1,11 +1,37 @@
 const prisma = require('../config/db');
 const { success, error } = require('../utils/apiResponse');
 const { generateLicenseToken } = require('../utils/generateLicenseToken');
+const { generateLicenseKey, generateLicenseToken: signLicenseJwt } = require('../utils/generateLicense');
+
+// This app is a single-tenant deployment: there is always exactly one
+// underlying License record. We reuse it (or create it transparently the
+// first time) so the admin no longer has to pick a license / client name
+// when generating an access token.
+async function getOrCreateDefaultLicense(userId, expiresAt) {
+  let license = await prisma.license.findFirst({ orderBy: { createdAt: 'asc' } });
+  if (license) return license;
+
+  const licenseKey = generateLicenseKey();
+  const token = signLicenseJwt({ licenseKey, clientName: 'Default', domain: null, expiresAt });
+
+  license = await prisma.license.create({
+    data: {
+      licenseKey,
+      token,
+      clientName: 'Default',
+      status: 'ACTIVE',
+      expiresAt,
+      createdBy: userId,
+    },
+  });
+
+  return license;
+}
 
 // Generate new License Token
 async function generateToken(req, res) {
   try {
-    const { licenseId, expirationDays = 30, clientName } = req.body;
+    const { expiresAt } = req.body;
     const userId = req.admin?.id || req.user?.id;
 
     if (!userId) {
@@ -18,36 +44,34 @@ async function generateToken(req, res) {
       return error(res, { statusCode: 403, message: 'Only OWNER can generate license tokens' });
     }
 
-    if (!licenseId) {
-      return error(res, { statusCode: 400, message: 'License ID is required' });
+    if (!expiresAt) {
+      return error(res, { statusCode: 400, message: 'Expiration date & time is required' });
     }
 
-    // Check if license exists
-    const license = await prisma.license.findUnique({
-      where: { id: licenseId },
-    });
-
-    if (!license) {
-      return error(res, { statusCode: 404, message: 'License not found' });
+    const parsedExpiresAt = new Date(expiresAt);
+    if (Number.isNaN(parsedExpiresAt.getTime())) {
+      return error(res, { statusCode: 400, message: 'Expiration date & time is invalid' });
     }
+    if (parsedExpiresAt <= new Date()) {
+      return error(res, { statusCode: 400, message: 'Expiration must be a date/time in the future' });
+    }
+
+    // Single-tenant deployment: reuse (or transparently create) the one license
+    const license = await getOrCreateDefaultLicense(userId, parsedExpiresAt);
 
     // Generate token code
     const { tokenCode, token } = generateLicenseToken({
-      licenseId,
-      clientName: clientName || license.clientName,
+      licenseId: license.id,
+      clientName: license.clientName,
     });
-
-    // Calculate expiration date
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + expirationDays);
 
     // Create token record
     const licenseToken = await prisma.licenseToken.create({
       data: {
-        licenseId,
+        licenseId: license.id,
         token,
         tokenCode,
-        expiresAt,
+        expiresAt: parsedExpiresAt,
         createdBy: userId,
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
@@ -64,10 +88,7 @@ async function generateToken(req, res) {
 
     return success(res, {
       message: 'License token generated successfully',
-      data: {
-        ...licenseToken,
-        expiresIn: `${expirationDays} days`,
-      },
+      data: licenseToken,
     });
   } catch (err) {
     return error(res, { statusCode: 500, message: err.message });
@@ -253,6 +274,47 @@ async function verifyToken(req, res) {
   }
 }
 
+// Public: current access status for the website (used to lock the site when
+// the currently governing token has expired or been suspended)
+async function getStatus(req, res) {
+  try {
+    const currentToken = await prisma.licenseToken.findFirst({
+      orderBy: { issuedAt: 'desc' },
+      select: {
+        tokenCode: true,
+        expiresAt: true,
+        isActive: true,
+        issuedAt: true,
+      },
+    });
+
+    // No token has ever been issued yet: don't lock the site out of the box.
+    if (!currentToken) {
+      return success(res, {
+        message: 'No license token issued yet',
+        data: { locked: false, hasToken: false },
+      });
+    }
+
+    const now = new Date();
+    const isExpired = currentToken.expiresAt < now;
+    const locked = !currentToken.isActive || isExpired;
+
+    return success(res, {
+      message: locked ? 'Access is locked' : 'Access is active',
+      data: {
+        locked,
+        hasToken: true,
+        isExpired,
+        isActive: currentToken.isActive,
+        expiresAt: currentToken.expiresAt,
+      },
+    });
+  } catch (err) {
+    return error(res, { statusCode: 500, message: err.message });
+  }
+}
+
 // Suspend/Deactivate License Token
 async function suspendToken(req, res) {
   try {
@@ -337,6 +399,7 @@ module.exports = {
   generateToken,
   getAllTokens,
   getTokenDetail,
+  getStatus,
   verifyToken,
   suspendToken,
   extendToken,
